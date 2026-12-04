@@ -14,18 +14,18 @@ import {
   Stack,
   Text,
   ActionIcon,
+  Alert,
 } from '@mantine/core';
 import { IconFilter, IconPlus, IconPackage, IconShoppingCart, IconPencil } from '@tabler/icons-react';
 import AddProductModal from '../Products/AddProductModal';
 import { useAuth } from '../../context/AuthContext';
-import SignInWithGoogle from '../Auth/SignInWithGoogle';
 import { useProducts } from '../../context/ProductsContext';
 
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   const [mobileOpened, setMobileOpened] = useState(false);
   const [desktopOpened, setDesktopOpened] = useState(true);
-  const { user, signOut } = useAuth();
+  const { user, error, signOut } = useAuth();
 
   const { products: userProducts } = useProducts();
   const [addOpen, setAddOpen] = useState(false);
@@ -73,9 +73,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
                   Sign out
                 </Button>
               </Group>
-            ) : (
-              <SignInWithGoogle />
-            )}
+            ) : null}
           </Group>
         </Group>
       </AppShell.Header>
@@ -127,7 +125,14 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
         <AddProductModal opened={addOpen} onClose={handleCloseProductModal} product={editingProduct} />
       </AppShell.Navbar>
 
-      <AppShell.Main>{children}</AppShell.Main>
+      <AppShell.Main>
+        {error ? (
+          <Alert color="red" title="Can't load your data" mb="md">
+            {error}
+          </Alert>
+        ) : null}
+        {children}
+      </AppShell.Main>
     </AppShell>
   );
 }

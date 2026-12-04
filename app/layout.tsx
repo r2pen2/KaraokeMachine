@@ -11,8 +11,8 @@ import { ProductsProvider } from '../context/ProductsContext';
 import { OrdersProvider } from '../context/OrdersContext';
 
 export const metadata = {
-  title: 'Mantine Next.js template',
-  description: 'I am using Mantine with Next.js!',
+  title: 'Karaoke Machine',
+  description: 'Managing 3D print orders: filaments, products and orders.',
 };
 
 export default function RootLayout({ children }: { children: any }) {
