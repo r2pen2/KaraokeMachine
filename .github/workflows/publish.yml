@@ -1,0 +1,71 @@
+name: Publish
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: 'Apps to deploy, or "all"'
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-karaoke
+  cancel-in-progress: false
+
+jobs:
+  # The Firebase service account (GitHub secret FIREBASE_SERVICE_ACCOUNT, the JSON key) goes to glados as
+  # base64 in karaoke.env. Without it the app still deploys and says the database isn't connected.
+  env:
+    runs-on: [self-hosted, glados]
+    steps:
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          ENV=/opt/services/data/app-env/karaoke.env
+          if [ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
+            b64=$(printf %s "$FIREBASE_SERVICE_ACCOUNT" | base64 -w0)
+            printf 'FIREBASE_SERVICE_ACCOUNT_B64=%s\n' "$b64" | sudo sh -c "umask 077; cat > '$ENV.new'"
+            sudo mv "$ENV.new" "$ENV"
+          else
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT isn't set; the app will say its database isn't connected."
+            sudo test -f "$ENV" || sudo sh -c "umask 077; : > '$ENV'"
+          fi
+
+  publish:
+    needs: env
+    uses: r2pen2/devops/.github/workflows/reusable-publish.yml@main
+    with:
+      catalog: deploy/apps.json
+      apps: ${{ github.event.inputs.apps || '' }}
+    secrets: inherit
+
+  check:
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: [self-hosted, glados]
+    steps:
+      - name: Healthy, our build, behind the joed.dev sign-in
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 40); do
+            status="$(sudo docker inspect --format '{{.State.Health.Status}}' karaoke || echo unknown)"
+            [ "$status" = healthy ] && break
+            sleep 3
+          done
+          echo "health: $status"
+          [ "$status" = healthy ] || { sudo docker logs --tail 100 karaoke; exit 1; }
+          image=$(sudo docker inspect --format '{{.Config.Image}}' karaoke)
+          echo "image: $image"
+          case "$image" in ghcr.io/r2pen2/karaoke-web:*) ;; *) echo "::error::not our build"; exit 1 ;; esac
+          sudo docker exec karaoke node -e "fetch('http://127.0.0.1:3000/api/health').then((r) => r.json()).then((h) => console.log('app:', JSON.stringify(h)))"
+          # Signed out, the public host must bounce to the joed.dev sign-in.
+          out=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: karaoke.joed.dev' http://127.0.0.1/ || true)
+          echo "karaoke.joed.dev -> $out"
+          case "$out" in "302 https://auth.joed.dev/oauth2/start"*) ;; *) exit 1 ;; esac

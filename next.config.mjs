@@ -6,6 +6,8 @@ const withBundleAnalyzer = bundleAnalyzer({
 
 export default withBundleAnalyzer({
   reactStrictMode: false,
+  // The Docker image runs .next/standalone (Dockerfile).
+  output: 'standalone',
   eslint: {
     ignoreDuringBuilds: true,
   },

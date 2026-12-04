@@ -1,0 +1,22 @@
+{
+  "imagePrefix": "karaoke",
+  "qaHostDomain": "joed.dev",
+  "apps": [
+    {
+      "app": "web",
+      "port": 3000,
+      "kind": "express",
+      "dockerfile": "Dockerfile",
+      "context": ".",
+      "compose": "deploy/compose/web.yml",
+      "serviceDir": "karaoke",
+      "image": true,
+      "imageName": "karaoke-web",
+      "imageTagEnv": "KARAOKE_WEB_IMAGE_TAG",
+      "host": "karaoke.joed.dev",
+      "networks": ["proxy"],
+      "qa": false,
+      "watchPaths": ["app/", "components/", "context/", "lib/", "public/", "theme.ts", "package.json", "package-lock.json", "next.config.mjs", "postcss.config.cjs", "Dockerfile", "deploy/"]
+    }
+  ]
+}

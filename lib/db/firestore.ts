@@ -1,7 +1,11 @@
-import { getFirestore, doc, getDoc, setDoc, updateDoc, collection } from 'firebase/firestore';
-import { getFirebaseApp } from '../firebase';
 import type { Filament } from './models/filament';
 import type { Product } from './models/product';
+
+/**
+ * The app's data calls. They go to /api/db, which reads and writes Firestore on the server as the joed.dev
+ * signed-in user (lib/server/). The `uid` parameters are kept for the callers but ignored: the server decides
+ * whose data it is.
+ */
 
 export type AppUserDoc = {
   uid: string;
@@ -10,124 +14,93 @@ export type AppUserDoc = {
   orders?: string[];
 };
 
-export function db() {
-  return getFirestore(getFirebaseApp());
-}
-
-export async function ensureUser(uid: string): Promise<AppUserDoc> {
-  const ref = doc(db(), 'users', uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    const newDoc: AppUserDoc = { uid, filaments: [] };
-    await setDoc(ref, newDoc);
-    return newDoc;
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public notConfigured = false) {
+    super(message);
   }
-  return snap.data() as AppUserDoc;
 }
 
-export async function readUser(uid: string): Promise<AppUserDoc | null> {
-  const snap = await getDoc(doc(db(), 'users', uid));
-  return snap.exists() ? (snap.data() as AppUserDoc) : null;
-}
-
-export async function appendUserFilament(uid: string, filamentId: string): Promise<void> {
-  const ref = doc(db(), 'users', uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    await setDoc(ref, { uid, filaments: [filamentId] } as AppUserDoc);
-    return;
+async function call<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+  const res = await fetch('/api/db', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ op, ...args }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(body.error || `Request failed (${res.status})`, res.status, Boolean(body.notConfigured));
   }
-  const data = snap.data() as AppUserDoc;
-  if (data.filaments.includes(filamentId)) { return; }
-  await updateDoc(ref, { filaments: [...data.filaments, filamentId] });
+  return body.result as T;
+}
+
+export type Me = { uid: string; email: string; displayName: string };
+
+export const fetchMe = () => call<Me>('me');
+
+export async function readUser(_uid?: string): Promise<AppUserDoc | null> {
+  return call<AppUserDoc | null>('readUser');
+}
+
+// Filaments
+export async function appendUserFilament(_uid: string, filamentId: string): Promise<void> {
+  await call('append', { kind: 'filaments', id: filamentId });
 }
 
 export async function createFilamentDoc(filament: Omit<Filament, 'id'>): Promise<string> {
-  const ref = doc(collection(db(), 'filaments'));
-  await setDoc(ref, { ...filament, id: ref.id });
-  return ref.id;
+  return call<string>('create', { kind: 'filaments', data: filament });
 }
 
 export async function getFilamentsByIds(ids: string[]): Promise<Filament[]> {
-  if (!ids.length) { return []; }
-  const batch = ids.map((id) => getDoc(doc(db(), 'filaments', id)));
-  const snaps = await Promise.all(batch);
-  return snaps.filter((s) => s.exists()).map((s) => s.data() as Filament);
+  return ids.length ? call<Filament[]>('list', { kind: 'filaments', ids }) : [];
 }
 
 export async function updateFilamentOwnedCount(id: string, numSpoolsOwned: number): Promise<void> {
-  await updateDoc(doc(db(), 'filaments', id), { numSpoolsOwned });
+  await call('update', { kind: 'filaments', id, data: { numSpoolsOwned } });
 }
 
 export async function hideFilament(id: string): Promise<void> {
-  await updateDoc(doc(db(), 'filaments', id), { hidden: true });
+  await call('update', { kind: 'filaments', id, data: { hidden: true } });
 }
 
-export async function updateFilamentDoc(id: string, updates: Partial<{ title: string; brand: string; href: string; colors: any[]; types: any[]; pricePerKilo: number; numSpoolsOwned: number; totalUsed: number }>): Promise<void> {
-  await updateDoc(doc(db(), 'filaments', id), updates);
+export async function updateFilamentDoc(id: string, updates: Partial<Filament>): Promise<void> {
+  await call('update', { kind: 'filaments', id, data: updates });
 }
 
 // Products
-export async function appendUserProduct(uid: string, productId: string): Promise<void> {
-  const ref = doc(db(), 'users', uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    await setDoc(ref, { uid, filaments: [], products: [productId] } as AppUserDoc);
-    return;
-  }
-  const data = snap.data() as AppUserDoc;
-  const cur = data.products || [];
-  if (cur.includes(productId)) { return; }
-  await updateDoc(ref, { products: [...cur, productId] });
+export async function appendUserProduct(_uid: string, productId: string): Promise<void> {
+  await call('append', { kind: 'products', id: productId });
 }
 
 export async function createProductDoc(product: Omit<Product, 'id'>): Promise<string> {
-  const ref = doc(collection(db(), 'products'));
-  await setDoc(ref, { ...product, id: ref.id });
-  return ref.id;
+  return call<string>('create', { kind: 'products', data: product });
 }
 
 export async function getProductsByIds(ids: string[]): Promise<Product[]> {
-  if (!ids.length) { return []; }
-  const snaps = await Promise.all(ids.map((id) => getDoc(doc(db(), 'products', id))));
-  return snaps.filter((s) => s.exists()).map((s) => s.data() as Product);
+  return ids.length ? call<Product[]>('list', { kind: 'products', ids }) : [];
 }
 
 export async function updateProductDoc(id: string, updates: Partial<Product>): Promise<void> {
-  await updateDoc(doc(db(), 'products', id), updates);
+  await call('update', { kind: 'products', id, data: updates });
 }
 
 // Orders
-export async function appendUserOrder(uid: string, orderId: string): Promise<void> {
-  const ref = doc(db(), 'users', uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    await setDoc(ref, { uid, filaments: [], products: [], orders: [orderId] } as AppUserDoc);
-    return;
-  }
-  const data = snap.data() as AppUserDoc;
-  const cur = data.orders || [];
-  if (cur.includes(orderId)) { return; }
-  await updateDoc(ref, { orders: [...cur, orderId] });
+export async function appendUserOrder(_uid: string, orderId: string): Promise<void> {
+  await call('append', { kind: 'orders', id: orderId });
 }
 
 export async function createOrderDoc(order: any): Promise<string> {
-  const ref = doc(collection(db(), 'orders'));
-  await setDoc(ref, { ...order, id: ref.id });
-  return ref.id;
+  return call<string>('create', { kind: 'orders', data: order });
 }
 
 export async function getOrdersByIds(ids: string[]): Promise<any[]> {
-  if (!ids.length) { return []; }
-  const snaps = await Promise.all(ids.map((id) => getDoc(doc(db(), 'orders', id))));
-  return snaps.filter((s) => s.exists()).map((s) => s.data());
+  return ids.length ? call<any[]>('list', { kind: 'orders', ids }) : [];
 }
 
 export async function updateOrderDoc(id: string, updates: any): Promise<void> {
-  await updateDoc(doc(db(), 'orders', id), updates);
+  await call('update', { kind: 'orders', id, data: updates });
 }
 
 export async function hideOrder(id: string): Promise<void> {
-  await updateDoc(doc(db(), 'orders', id), { hidden: true });
+  await call('update', { kind: 'orders', id, data: { hidden: true } });
 }
-

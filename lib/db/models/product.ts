@@ -1,3 +1,5 @@
+import type { FilamentType, HexColor, SpecialColor } from './filament';
+
 export type ProductFilamentRequirement = {
   label: string;
   description?: string;

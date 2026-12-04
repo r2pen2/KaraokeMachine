@@ -1,0 +1,31 @@
+# karaoke.joed.dev: Karaoke Machine, the 3D print order manager (filaments, products, orders).
+# Built from this repo by .github/workflows/publish.yml; the deploy pins the commit's image tag.
+# Runtime on glados: /opt/services/apps/karaoke/compose.yml
+# Secrets (written by the workflow): /opt/services/data/app-env/karaoke.env
+#   FIREBASE_SERVICE_ACCOUNT_B64: the Firebase service account (GitHub secret FIREBASE_SERVICE_ACCOUNT).
+#
+# Data stays in the app's Firebase project (Firestore), read and written only by this server.
+# Sign-in is joed.dev SSO: sso@file lets in only people Lumos (r2pen2/it lumos/lumos.json) gives "karaoke",
+# and passes X-Auth-Request-Email, which the app maps to the person's existing Firebase uid.
+
+services:
+  karaoke:
+    image: ghcr.io/r2pen2/karaoke-web:${KARAOKE_WEB_IMAGE_TAG:-latest}
+    container_name: karaoke
+    restart: unless-stopped
+    env_file:
+      - /opt/services/data/app-env/karaoke.env
+    networks:
+      - proxy
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      traefik.enable: "true"
+      traefik.http.routers.karaoke.rule: Host(`karaoke.joed.dev`)
+      traefik.http.routers.karaoke.entrypoints: web
+      traefik.http.routers.karaoke.middlewares: sso@file
+      traefik.http.services.karaoke.loadbalancer.server.port: "3000"
+      traefik.docker.network: proxy
+
+networks:
+  proxy:
+    external: true
