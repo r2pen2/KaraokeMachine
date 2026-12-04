@@ -14,7 +14,7 @@ Live at **https://karaoke.joed.dev**, on glados (the joed.dev stack).
   (`app/api/db/route.ts`, `lib/server/`) with a service account. The browser calls `/api/db`
   (`lib/db/firestore.ts`). Each person's data is keyed by the uid Firebase Auth has for their email, which is how
   it was keyed when the app signed in with Google through Firebase, so old data carries over.
-- **Deploy:** push to main → `.github/workflows/publish.yml` builds `ghcr.io/r2pen2/karaoke-web` and deploys
+- **Deploy:** push to master → `.github/workflows/publish.yml` builds `ghcr.io/r2pen2/karaoke-web` and deploys
   `deploy/compose/web.yml` to glados through r2pen2/devops (`deploy/apps.json`, runner from devops `ci/runners.json`).
 
 ## Secrets
